@@ -1,5 +1,9 @@
 # OpenCode 与 Magpie 的 LMM OAuth 插件
 
+<!-- readmeter:views -->
+![README](https://github.com/LIghtJUNction/gh-readmeter/releases/download/portfolio-readmeters/repo-1398837954.gif)![README views (estimated)](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FLIghtJUNction%2Fgh-readmeter%2Freleases%2Fassets%2F872198415&query=%24.download_count&label=README%20%E6%9F%A5%E7%9C%8B%E6%AC%A1%E6%95%B0%EF%BC%88%E4%BC%B0%E7%AE%97%EF%BC%89&style=flat-square&labelColor=24292f&color=087f70)
+<!-- /readmeter:views -->
+
 <img src="https://raw.githubusercontent.com/TokenNotIncluded/opencode-lmm-auth/main/assets/icon.svg" alt="OpenCode 与 Magpie 的 LMM 插件标志" width="128" height="128" />
 
 支持官方 **OpenCode 2.1.4**（`@opencode/cli`）与 Magpie。原生 V2 `/server` 入口遵循官方 `@opencode/plugin@2.1.4` 接口；默认入口供 Magpie 使用，并为旧版 OpenCode **1.18.34** 保留有限支持：授权目录、OAuth 登录和重新连接仍可用，但**所有旧版推理和自动 OAuth 刷新均已禁用，包括持有有效凭据时的推理**。插件独立维护，包内包含两个构建入口。本地 fixture 自测与独立验收分开，这个预览不代表生产验收完成。
