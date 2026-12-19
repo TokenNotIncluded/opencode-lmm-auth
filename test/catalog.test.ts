@@ -173,3 +173,24 @@ test('zero public capacities remain unknown and cannot empty an otherwise comple
  assert.equal(result.models[entry.id]!.options.lmmEstimatedLimits,true);
  assert.match(result.models[entry.id]!.name,/estimated token limits/);
 });
+
+
+test('verified high model output is not clamped to the half-context input default', () => {
+ const entry={...item,metadata:{context_window:131072,max_input_tokens:32768,max_output_tokens:65536,source:'server'}};
+ const result=admitCatalog(catalog(entry),{...provider,models:{}},issuer,`group:${group}`,empty);
+ assert.deepEqual(result.models[id]!.limit,{context:98304,input:32768,output:65536});
+ assert.equal(result.models[id]!.options.lmmMaximumContextTokens,131072);
+ const higher={...entry,metadata:{...entry.metadata,max_output_tokens:120000}};
+ const remaining=admitCatalog(catalog(higher),{...provider,models:{}},issuer,`group:${group}`,empty);
+ assert.deepEqual(remaining.models[id]!.limit,{context:131072,input:11072,output:120000});
+});
+
+test('explicit user output, gateway capacity and unknown physical context remain independent guards', () => {
+ const verified={context_window:131072,max_input_tokens:32768,max_output_tokens:65536,source:'server'};
+ const withProfile=admit({...item,metadata:verified});
+ assert.deepEqual(withProfile.models[id]!.limit,{context:8000,output:2000});
+ const withGateway=admitCatalog(catalog({...item,metadata:{...verified,gateway_max_output_tokens:24576}}),{...provider,models:{}},issuer,`group:${group}`,empty);
+ assert.deepEqual(withGateway.models[id]!.limit,{context:32768,output:24576});
+ const unknownWindow=admitCatalog(catalog({...item,metadata:{...verified,context_window:null}}),{...provider,models:{}},issuer,`group:${group}`,empty);
+ assert.deepEqual(unknownWindow.models[id]!.limit,{context:16384,output:16384});
+});

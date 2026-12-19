@@ -72,11 +72,24 @@ export function admitCatalog(value, provider, issuer, scope, metadataCatalog = p
         const configuredContext = profile?.limit?.context;
         const defaultContext = maximumContext === undefined ? 32768 : Math.max(1, Math.floor(maximumContext / 2));
         const contextWindow = Math.min(configuredContext ?? defaultContext, maximumContext ?? Infinity, inputLimit ?? Infinity);
-        const knownOutput = server?.max_output_tokens ?? profile?.limit?.output ?? (positiveLimit(reference?.limit.output) ? reference.limit.output : undefined);
+        const configuredOutput = positiveLimit(profile?.limit?.output) ? profile.limit.output : undefined;
+        const sourceOutput = server?.max_output_tokens ?? (positiveLimit(reference?.limit.output) ? reference.limit.output : undefined);
+        const knownOutput = sourceOutput ?? configuredOutput;
         const gatewayMaxOutputTokens = server?.gateway_max_output_tokens;
-        const outputLimit = Math.min(contextWindow, knownOutput ?? 4096, gatewayMaxOutputTokens ?? Infinity);
+        const outputCeiling = Math.min(knownOutput ?? 4096, configuredOutput ?? Infinity, gatewayMaxOutputTokens ?? Infinity);
+        // The default half-context is an input planning choice, not proof of an output ceiling.
+        // Only a verified Core window and output limit justify lifting that estimate.
+        const verifiedWindow = positiveLimit(server?.context_window) ?
+            Math.min(server.context_window, configuredContext ?? Infinity) : undefined;
+        const expandedWindow = verifiedWindow !== undefined && positiveLimit(server?.max_output_tokens) &&
+            outputCeiling > contextWindow && outputCeiling < verifiedWindow ?
+            Math.min(verifiedWindow, contextWindow + outputCeiling) : undefined;
+        const outputLimit = Math.min(expandedWindow ?? contextWindow, outputCeiling);
+        const modelLimit = expandedWindow === undefined ?
+            { context: contextWindow, output: outputLimit } :
+            { context: expandedWindow, input: Math.min(contextWindow, expandedWindow - outputLimit), output: outputLimit };
         const estimatedLimits = (maximumContext === undefined && configuredContext === undefined) || knownOutput === undefined;
-        requireValue(positiveLimit(contextWindow) && positiveLimit(outputLimit));
+        requireValue(positiveLimit(modelLimit.context) && positiveLimit(outputLimit));
         const pricing = object(item.pricing);
         const native = item.native_cost === undefined || item.native_cost === null ? undefined : object(item.native_cost);
         if (native) {
@@ -120,7 +133,7 @@ export function admitCatalog(value, provider, issuer, scope, metadataCatalog = p
         models[id] = {
             id, providerID: 'lmm', name: `${text(item.name)} [${text(item.group)}]${metadataLabel}${pricingLabel}`,
             status: 'active', api: { id, url: `${issuer}/v1`, npm: protocols[api].npm }, headers: {},
-            limit: { context: contextWindow, output: outputLimit },
+            limit: modelLimit,
             capabilities: {
                 toolcall: server?.tool_call ?? profile?.capabilities.toolcall ?? reference?.tool_call ?? false,
                 reasoning: server?.reasoning ?? profile?.capabilities.reasoning ?? reference?.reasoning ?? false,
