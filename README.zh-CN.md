@@ -25,6 +25,8 @@ magpie plugin add github:TokenNotIncluded/opencode-lmm-auth
 
 Magpie 将 OAuth 凭据保存在私有的 `plugin-auth.json`，无需复制 API Key。登录后，LMM 账号授权的目录会按账号刷新，模型以 `lmm/<模型>` 形式提供给各个 Agent。插件会保留每个模型的协议、上下文/输出限制、能力和目录价格。桌面端也可以在 Settings → Plugins 添加它。
 
+如果 Magpie 检测到的 LMM 模型比 Codex 里多，先打开 **供应商 → LMM → 模型**。Magpie 默认可能只向 Agent 展示前 24 个；清空搜索后勾选要展示的可用模型并保存。再检查 **Agent → Codex** 是否隐藏了模型，重新打开 Codex。勾选不会增加 LMM 账户的分组权限。
+
 ## 在官方 OpenCode 2.1.4 中安装与登录
 
 使用已经审查、构建的包目录（例如从已审查 npm tarball 安装的目录），把下列配置合并到 `opencode.json`：

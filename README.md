@@ -48,6 +48,12 @@ agents as `lmm/<model>`. Each model keeps the LMM catalog's protocol, limits,
 capabilities and configured price. The same package can be installed from
 Settings → Plugins.
 
+If Magpie detects more LMM models than Codex shows, check **Providers → LMM →
+Models**. Magpie can default to exposing only the first 24 detected models.
+Clear the search, select the available models you want to expose, and save.
+Also check any model filtering on the Codex row in **Agents**, then reopen
+Codex. These settings do not add authorization for missing LMM groups.
+
 ## Install in official OpenCode 2.1.4
 
 Use a reviewed, built package directory (for example, the directory installed

@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { windowsTestACL } from './windows-journal-acl.ts';
 import Plugin, { _magpieTest } from '../src/magpie.ts';
+import type { PluginInput } from '@opencode-ai/plugin';
+import DefaultPlugin from '../src/index.ts';
+import { parseToken } from '../src/oauth.ts';
 import { MagpieJournal } from '../src/magpie-journal.ts';
 import { LmmHttp } from '../src/http.ts';
 
@@ -197,6 +200,69 @@ test('native Magpie provider hook preserves SDK capabilities, endpoint and cache
     assert.deepEqual(model.cost.cache, {read: 0.1, write: 0.2});
     assert.deepEqual(model.limit, {context: 32000, output: 8000});
     assert.equal(model.options.lmmMaximumContextTokens, 64000);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (state === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = state;
+    await rm(directory, {recursive: true, force: true});
+  }
+});
+
+test('both Magpie entry points publish every authorized chat model before the host picker applies its own show-list', async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'lmm-magpie-catalog-count-')));
+  const originalFetch = globalThis.fetch, state = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = directory;
+  const groups = ['default', 'synthetic second'].map(name => ({name, id: Buffer.from(name).toString('base64url')}));
+  const fixtureModel = (group: typeof groups[number], upstream: string, reasoning: boolean, protocol: string) => ({
+    id: 'lmm:' + group.id + ':' + Buffer.from(upstream).toString('base64url'),
+    upstream_model: upstream, group_id: group.id, group: group.name, name: upstream, apis: [protocol],
+    pricing: {currency: 'USD', unit: 'million_tokens'},
+    metadata: {context_window: 64000, max_output_tokens: 8000,
+      input_modalities: ['text'], output_modalities: ['text'], reasoning, tool_call: true, source: 'server'},
+  });
+  const textModels = groups.flatMap(group => Array.from({length: 26}, (_, i) =>
+    fixtureModel(group, 'synthetic-verified-chat-' + i, i % 2 === 0, i % 2 === 0 ? 'openai-responses' : 'openai-completions')));
+  const embedding = fixtureModel(groups[0]!, 'synthetic-embedding', false, 'openai-embeddings');
+  const catalogRows = [...textModels, embedding];
+  const twoGroupToken = {...token('c'), scope: token('c').scope + ' group:' + groups[1]!.id};
+  const twoGroupAuth = _magpieTest.credential(twoGroupToken, http, installation, Date.now());
+  let requests = 0;
+  globalThis.fetch = async input => {
+    const url = String(input);
+    if (url.startsWith('https://models.dev/')) return Response.json({});
+    if (url === issuer + '/api/oauth2/application') return Response.json({
+      contract: 'lmm.application-status.v1', client_id: 'lmm-magpie', application: 'magpie',
+      installation_id: installation, grant_id: grant, scopes: ['models:invoke'],
+      access_expires_at: Math.floor(Date.now() / 1000) + 3600,
+    });
+    if (url === issuer + '/api/oauth2/catalog') return Response.json({
+      schema_version: 1, resource: issuer + '/api/oauth2', models: catalogRows,
+    });
+    if (url.startsWith(issuer + '/v1/')) requests++;
+    throw Error('Unexpected synthetic request');
+  };
+  try {
+    const plugin = await Plugin(host, {issuer});
+    const models = await plugin.provider.models({}, {auth: twoGroupAuth});
+    assert.equal(catalogRows.length, 53);
+    assert.deepEqual(Object.keys(models), textModels.map(model => model.id));
+    assert.equal(models[embedding.id], undefined, 'the unrelated embedding protocol is not a chat');
+    assert.equal(models[textModels[0]!.id]?.capabilities.reasoning, true);
+    assert.equal(models[textModels[1]!.id]?.capabilities.reasoning, false, 'no reasoning switch does not hide the chat model');
+    assert.equal(models[textModels[1]!.id]?.capabilities.toolcall, true);
+    assert.equal(models[textModels.at(-1)!.id]?.providerID, 'lmm-magpie');
+    assert.notEqual(textModels[0]!.id, textModels[26]!.id, 'same upstream name with two groups stays distinct');
+    await assert.rejects(plugin.provider.models({}, {auth: auth()}), 'an unexpectedly broader server catalog fails closed');
+    // This is the package's default Magpie install, not the independent managed entry.
+    const defaultPlugin = await DefaultPlugin(host as unknown as PluginInput, {issuer});
+    const defaultAuth = parseToken({...twoGroupToken, client_id: 'lmm-opencode'}, issuer, Date.now());
+    const configuredProvider = {id: 'lmm', name: 'LMM', source: 'config' as const, env: [], options: {}, models: {}};
+    const defaultModels = await defaultPlugin.provider!.models!(configuredProvider, {auth: defaultAuth});
+    assert.deepEqual(Object.keys(defaultModels), textModels.map(model => model.id));
+    assert.equal(defaultModels[textModels[1]!.id]?.capabilities.reasoning, false);
+    assert.equal(defaultModels[textModels[1]!.id]?.capabilities.toolcall, true);
+    const narrowAuth = parseToken({...token('c'), client_id: 'lmm-opencode'}, issuer, Date.now());
+    await assert.rejects(defaultPlugin.provider!.models!(configuredProvider, {auth: narrowAuth}));
+    assert.equal(requests, 0);
   } finally {
     globalThis.fetch = originalFetch;
     if (state === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = state;
